@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EACG Command Center</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f7,#15181c);--panel:light-dark(#fff,#1e2227);--line:light-dark(#dde0e5,#343a42);--text:light-dark(#1b2027,#e6e9ed);--dim:light-dark(#5a6470,#9da7b3);--accent:light-dark(#0b5cad,#7db8f5);--good:light-dark(#19703d,#77d197);--warn:light-dark(#8a5300,#f0b860);--bad:light-dark(#b3261e,#ff8f86)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:14px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+#app{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:100vh}
+nav{background:var(--panel);border-right:1px solid var(--line);padding:1.25rem .75rem;display:flex;flex-direction:column;gap:.15rem}
+nav b{padding:0 .6rem 1rem;font-size:15px;line-height:1.3}
+nav button{all:unset;box-sizing:border-box;cursor:pointer;padding:.45rem .6rem;border-radius:6px}
+nav button:hover{background:var(--bg)}nav button[aria-current]{background:var(--bg);color:var(--accent);font-weight:600}
+nav small{margin-top:auto;padding:.6rem;color:var(--dim)}
+main{padding:1.5rem 2rem;min-width:0}
+header{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;justify-content:space-between;margin-bottom:1.25rem}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:1.75rem 0 .5rem}p{max-width:70ch}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow-x:auto}
+.stats{display:flex;flex-wrap:wrap}.stats div{padding:1rem 1.5rem;min-width:130px}
+.stats span{color:var(--dim);display:block}.stats strong{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.55rem .9rem;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}th{color:var(--dim);font-weight:500;white-space:nowrap}
+.num{text-align:right;font-variant-numeric:tabular-nums}.dim{color:var(--dim)}td .dim{font-size:13px}
+.ready,.working{color:var(--good)}.paused{color:var(--warn)}.quarantined,.bad{color:var(--bad)}.offline{color:var(--dim)}
+button,input,select{font:inherit;color:inherit}
+.btn{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.35rem .8rem;cursor:pointer}
+.btn:hover{border-color:var(--dim)}.btn:disabled{opacity:.5;cursor:default}
+.primary{background:light-dark(#0b5cad,#1f6fbf);border-color:transparent;color:#fff}.danger{color:var(--bad)}
+input:not([type=checkbox]),select{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.35rem .6rem}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-bottom:.75rem}
+.alert{border-left:3px solid var(--warn);padding:.6rem 1rem;margin-bottom:.5rem;background:var(--panel)}.alert.stop{border-color:var(--bad)}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);padding:1.5rem;width:min(560px,92vw)}
+dialog::backdrop{background:#0008}dialog h2{margin-top:0}dialog label,.fields label{display:block;margin:.6rem 0}
+label>span{display:block;color:var(--dim)}.fields{padding:1rem 1.25rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0 1.25rem}
+pre{background:var(--bg);padding:.75rem;border-radius:6px;white-space:pre-wrap;word-break:break-all;max-height:200px;overflow:auto}
+#search{width:270px}#login{max-width:380px;margin:18vh auto;padding:0 1rem}#login input{width:100%;margin:.3rem 0 .8rem}
+@media(max-width:760px){#app{grid-template-columns:1fr}nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}nav b{width:100%;padding-bottom:.4rem}nav small{display:none}main{padding:1rem}}
+</style>
+<form id="login"><h1>EACG Command Center</h1>
+<p class="dim">Sign in with an admin or viewer key. On the server, run <code>eacg-center admin-key</code>.</p>
+<label>Key<input id="key" type="password" autocomplete="off" required></label>
+<button class="btn primary">Sign in</button><p id="loginError" class="bad" role="alert"></p></form>
+<div id="app" hidden><nav><b>EACG<br>Command Center</b><span id="tabs" style="display:contents"></span><small id="foot"></small></nav>
+<main><div id="notice" role="status"></div><div id="view"></div></main></div>
+<dialog id="dialog"></dialog>
+<script>
+const $=id=>document.getElementById(id);let key="",data,tab="Overview",filter="",timer;const picked=new Set();
+// h("tag.class", props, ...children): text always goes in as text, never as HTML
+function h(spec,props,...kids){const [tag,...cls]=spec.split("."),e=document.createElement(tag);e.className=cls.join(" ");
+  for(const [k,v] of Object.entries(props||{}))k.startsWith("on")||k in e?e[k]=v:e.setAttribute(k,v);
+  e.append(...kids.flat().filter(k=>k!=null&&k!==false));return e}
+async function api(path,body){const r=await fetch(path,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+key},body:body&&JSON.stringify(body)});
+  const d=await r.json();if(!r.ok)throw Error(d.error);return d}
+const admin=()=>data.role==="admin";
+const btn=(text,onclick,cls="")=>h("button.btn"+cls,{type:"button",onclick},text);
+const act=(text,fn,cls)=>admin()&&btn(text,fn,cls);
+function table(heads,rows,empty){return h("div.panel",0,rows.length?h("table",0,h("thead",0,h("tr",0,heads.map(x=>h(x.startsWith("#")?"th.num":"th",0,x.startsWith("#")?x.slice(1):x)))),h("tbody",0,rows)):h("p.dim",{style:"padding:0 1rem"},empty))}
+const row=(...cells)=>h("tr",0,cells.map(c=>c instanceof HTMLTableCellElement?c:h("td",0,c)));
+const num=v=>h("td.num",0,typeof v==="number"?v.toLocaleString():v||"-");
+const when=t=>t?new Date(t*1000).toLocaleString([],{dateStyle:"medium",timeStyle:"short"}):"never";
+const gb=mb=>mb?Math.round(mb/1024)+" GB":"?";
+function fail(e){$("notice").replaceChildren(h("div.alert.stop",0,e.message))}
+async function run(path,body){try{const r=await api(path,body);await refresh();return r}catch(e){fail(e)}}
+function ask(title,text,yes,fn,danger){const d=$("dialog");d.replaceChildren(h("h2",0,title),h("p",0,text),h("div.bar",0,btn(yes,()=>{d.close();fn()},danger?".danger":".primary"),btn("Cancel",()=>d.close())));d.showModal()}
+function field(label,props,tag="input"){const i=h(tag,props);return [h("label",0,h("span",0,label),i),i]}
+function choose(label,options){const s=h("select",0,options.map(([v,t])=>h("option",{value:v},t||v)));return [h("label",0,h("span",0,label),s),s]}
+function show(title,intro,text){const d=$("dialog"),copy=btn("Copy",async()=>{await navigator.clipboard.writeText(text);copy.textContent="Copied"},".primary");
+  d.replaceChildren(h("h2",0,title),h("p",0,intro),h("pre",0,text),h("div.bar",0,copy,btn("Done",()=>d.close())));if(!d.open)d.showModal()}
+function form(title,fields,yes,submit){const d=$("dialog"),err=h("p.bad",{role:"alert"});
+  d.replaceChildren(h("form",{onsubmit:async e=>{e.preventDefault();try{await submit()}catch(x){err.textContent=x.message}}},h("h2",0,title),fields,err,h("div.bar",0,h("button.btn.primary",0,yes),btn("Cancel",()=>d.close()))));d.showModal()}
+const groupNames=()=>Object.keys(data.groups).sort();
+
+function addComputers(){
+  const [l1,uses]=field("How many computers",{type:"number",min:1,max:10000,value:10,required:true}),[l2,hours]=field("Valid for (hours)",{type:"number",min:1,max:720,value:24,required:true}),
+    [l3,group]=field("Group",{value:"default",required:true,pattern:"[A-Za-z0-9][A-Za-z0-9._\\-]*"}),[l4,pool]=choose("Type",[["laptop","Employee laptops"],["reserve","Always-on private-cloud node"]]);
+  form("Add computers",[l4,l1,l2,l3],"Create command",async()=>{const r=await api("/admin/invites",{uses:+uses.value,hours:+hours.value,group:group.value,pool:pool.value});
+    show("Run this on each computer","The Endpoint app must be installed and the VPN connected. Treat this command like a password.","eacg-agent join "+r.token+(pool.value==="reserve"?" --dedicated":""));refresh()})}
+function newKey(){
+  const [l1,name]=field("Name",{required:true,pattern:"[A-Za-z0-9][A-Za-z0-9._\\-]*"}),[l2,role]=choose("Role",[["client","Submit jobs"],["viewer","View this console"],["admin","Full control"]]),
+    [l3,cls]=choose("Highest data class",[["internal"],["public"],["restricted","restricted (private cloud only)"]]),[l4,quota]=field("Tokens per day",{type:"number",min:0,value:2000000});
+  form("New access key",[l1,l2,l3,l4],"Create key",async()=>{const r=await api("/admin/keys",{name:name.value,role:role.value,max_class:cls.value,quota:+quota.value});
+    show("Key for "+name.value,"Shown once. Send it over a safe channel.",r.key);refresh()})}
+function manage(action,ids,label){const words={pause:"They stop work and wait until you resume them.",resume:"They can take work again when idle.",quarantine:"They are locked out until you release them.",release:"They can connect again.",remove:"They must be invited again to return."};
+  ask(`${label} ${ids.length} computer${ids.length>1?"s":""}?`,words[action],label,()=>{picked.clear();run("/admin/devices",{action,device_ids:ids})},action==="quarantine"||action==="remove")}
+function move(ids){const [l,g]=field("Move to group",{required:true,value:"default",pattern:"[A-Za-z0-9][A-Za-z0-9._\\-]*"});
+  form(`Move ${ids.length} computer(s)`,[l],"Move",async()=>{await api("/admin/devices",{action:"move",device_ids:ids,group:g.value});picked.clear();$("dialog").close();refresh()})}
+function details(d){const w=d.hardware;$("dialog").replaceChildren(h("h2",0,d.name),h("table",0,[["State",d.state+(d.reasons.length&&d.state==="in use"?": "+d.reasons.join(", "):"")],["Last seen",when(d.last_seen)],["Group",d.group],["Processor",`${w.cpu||"?"}, ${w.cores||"?"} cores`],["Memory",gb(w.ram_mb)],["Graphics",w.gpu||"none"],["System",`${w.os||"?"} ${w.arch||""}`],["App version",d.version||"?"],["Models",d.models.join(", ")||"none"],["Tasks completed",d.done.toLocaleString()],["Tokens written",d.tokens.toLocaleString()],["Failures and drop-outs",d.problems.toLocaleString()],["ID",d.id]].map(r=>row(...r))),h("div.bar",{style:"margin-top:1rem"},btn("Close",()=>$("dialog").close())));$("dialog").showModal()}
+
+const views={
+Overview(){const c=data.capacity,t=data.tasks,s=(l,v)=>h("div",0,h("span",0,l),h("strong",0,v.toLocaleString()));
+  return [head("Overview",act(data.halted?"Resume all work":"Halt all work",()=>data.halted?run("/admin/resume",{}):ask("Halt all work?","Every computer stops within seconds. Queued jobs are kept.","Halt all work",()=>run("/admin/halt",{}),true),data.halted?".primary":".danger")),
+    data.alerts.map(a=>h("div.alert",0,a)),
+    h("div.panel.stats",0,s("Usable now",c.usable),s("Online",c.online),s("Enrolled",c.enrolled),s("Tokens per second",c.measured_tok_per_sec)),
+    h("h2",0,"Work"),h("div.panel.stats",0,s("Queued",t.queued||0),s("Running",t.running||0),s("Completed",t.completed||0),s("Failed",t.failed||0),s("Tokens today",data.tokens_today)),
+    h("h2",0,"Recent jobs"),h("p.dim",0,"Prompts and answers are never shown here."),
+    table(["Submitted","Owner","Model","Data class","Status","#Done","#Failed"],data.jobs.slice(0,15).map(j=>{const n=Object.values(j.items).reduce((a,b)=>a+b,0);return row(when(j.created),j.owner,j.model,j.class,j.status==="finished"?"finished":"in progress",num(`${j.items.completed||0} of ${n}`),num(j.items.failed||0))}),"No jobs yet.")]},
+Computers(){const q=filter.toLowerCase(),list=data.devices.filter(d=>[d.name,d.group,d.state,d.hardware.cpu,d.hardware.os].join(" ").toLowerCase().includes(q)),ids=()=>[...picked];
+  const search=h("input",{type:"search",id:"search",placeholder:"Filter by name, group, state",value:filter,oninput:e=>{filter=e.target.value;draw();const s=$("search");s.focus();s.setSelectionRange(filter.length,filter.length)},"aria-label":"Filter computers"});
+  return [head("Computers",act("Add computers",addComputers,".primary")),
+    h("div.bar",0,search,picked.size>0&&[h("span",0,picked.size+" selected"),...["pause","resume","quarantine","release","remove"].map(a=>act(a[0].toUpperCase()+a.slice(1),()=>manage(a,ids(),a[0].toUpperCase()+a.slice(1)))),act("Move",()=>move(ids()))]),
+    table([admin()?"Select":"","Computer","State","Group","Hardware","Models","#Tokens/s","#Network ms","#Tasks"],list.map(d=>row(
+      admin()?h("input",{type:"checkbox",checked:picked.has(d.id),"aria-label":"Select "+d.name,onchange:e=>{e.target.checked?picked.add(d.id):picked.delete(d.id);draw()}}):"",
+      [h("a",{href:"#",onclick:e=>{e.preventDefault();details(d)},style:"color:var(--accent)"},d.name),d.pool==="reserve"&&h("div.dim",0,"private cloud")],
+      [h("span."+d.state.replace(" ","-"),0,d.state),h("div.dim",0,d.state==="in use"?d.reasons.join(", "):d.state==="offline"?"last seen "+when(d.last_seen):"")],
+      d.group,[d.hardware.cpu||"?",h("div.dim",0,gb(d.hardware.ram_mb)+", "+(d.hardware.backend||"?"))],d.models.join(", ")||"none",num(d.tok_per_sec),num(d.rtt_ms),num(d.done))),
+      data.devices.length?"Nothing matches this filter.":"No computers yet. Use “Add computers” to create a join command.")]},
+"Groups & rules"(){return [head("Groups & rules"),h("p.dim",0,"Rules can only make a laptop more careful. Its own minimum protections (mains power, no active user, no call in progress) always stay on. Empty means the laptop's default."),
+  groupNames().map(g=>{const r=data.groups[g],f=(l,v,p)=>field(l,{type:"number",value:v??"",disabled:!admin(),...p}),
+    [a,idle]=f("Idle time before work (minutes)",r.min_idle_seconds&&r.min_idle_seconds/60,{min:1,max:1440}),[b,cpu]=f("Processor share for the model (%)",r.cpu_percent,{min:5,max:100}),
+    [c,ram]=f("Free memory to keep (GB)",r.min_free_ram_mb&&r.min_free_ram_mb/1024,{min:1,max:1024}),[d,from]=f("Allowed from (hour)",r.hours?.[0],{min:0,max:24}),[e,to]=f("Allowed until (hour)",r.hours?.[1],{min:0,max:24});
+    const save=()=>{const rules={};if(idle.value)rules.min_idle_seconds=idle.value*60;if(cpu.value)rules.cpu_percent=+cpu.value;if(ram.value)rules.min_free_ram_mb=ram.value*1024;
+      if(from.value||to.value)rules.hours=[parseInt(from.value),parseInt(to.value)];if(r.max_cpu_load)rules.max_cpu_load=r.max_cpu_load;return run("/admin/rules",{group:g,rules})};
+    const n=data.devices.filter(x=>x.group===g).length;
+    return [h("h2",0,`${g} (${n} computer${n===1?"":"s"})`),h("form.panel",{onsubmit:async x=>{x.preventDefault();if(await save())$("notice").replaceChildren(h("div.alert",0,`Saved. Computers in “${g}” pick this up within about 20 seconds.`))}},h("div.fields",0,a,b,c,d,e),admin()&&h("div.bar",{style:"padding:0 1.25rem .5rem"},h("button.btn.primary",0,"Save rules")))]})]},
+Models(){return [head("Models"),h("p.dim",0,"For safety, models are approved on the server rather than in the browser, because approval needs the signing key."),
+  h("pre",0,"eacg-center model add FILE.gguf --name NAME --min-ram-gb 6\neacg-center model remove NAME"),
+  table(["Model","#Size","#Memory needed","#Ready on","Checksum"],data.models.map(m=>row(m.name,num((m.size/2**30).toFixed(1)+" GB"),num(gb(m.min_ram_mb)),num(m.ready_on),h("td.dim",{title:m.sha256},m.sha256.slice(0,16)+"…"))),"No approved models yet.")]},
+Access(){const v=h("div");api("/admin/keys").then(r=>v.replaceChildren(table(["Name","Role","Highest data class","#Used today","#Daily limit",""],r.data.map(k=>row(k.name,k.role,k.role==="client"?k.max_class:"-",num(k.used_today),num(k.role==="client"?k.quota:"-"),act("Revoke",()=>ask(`Revoke ${k.name}?`,"The key stops working at once.","Revoke",()=>run("/admin/keys/revoke",{name:k.name}),true),".danger")||"")),"No keys."))).catch(fail);
+  return [head("Access",act("New key",newKey,".primary")),v]},
+Activity(){const v=h("div"),names=Object.fromEntries(data.devices.map(d=>[d.id,d.name]));api("/admin/audit").then(r=>v.replaceChildren(table(["Time","Event","Computer or person","Details"],r.data.map(e=>{const {ts,event,device,actor,client,...rest}=e;
+    return row(when(ts),event.replaceAll("_"," "),actor||client||names[device]||device?.slice(0,8)||"-",h("td.dim",0,Object.entries(rest).filter(([,x])=>x!=null&&x!=="").map(([k,x])=>`${k}: ${typeof x==="object"?JSON.stringify(x):String(x).length>30?String(x).slice(0,8):x}`).join(", ")))}),"Nothing yet."))).catch(fail);
+  return [head("Activity"),h("p.dim",0,"The latest 200 entries of the audit log."),v]}};
+const head=(t,...b)=>h("header",0,h("h1",0,t),h("div",0,...b));
+function draw(){$("tabs").replaceChildren(...Object.keys(views).map(t=>h("button",{type:"button",onclick:()=>{tab=t;$("notice").replaceChildren();draw()},...(t===tab?{"aria-current":"page"}:{})},t)));
+  $("foot").textContent=`Version ${data.version}. Accepts ${data.networks.join(", ")}`;$("view").replaceChildren(...views[tab]().flat(3).filter(Boolean))}
+async function refresh(){data=await api("/admin/overview");for(const i of picked)if(!data.devices.some(d=>d.id===i))picked.delete(i);
+  if(data.halted&&!$("notice").children.length)$("notice").append(h("div.alert.stop",{id:"halted"},"All work is halted."));if(!data.halted)$("halted")?.remove();draw()}
+$("login").onsubmit=async e=>{e.preventDefault();key=$("key").value.trim();try{await refresh()}catch(x){$("loginError").textContent=x.message;return}
+  $("key").value="";$("login").hidden=true;$("app").hidden=false;
+  // refresh only the live pages, and not while someone is typing or in a dialog
+  timer=setInterval(()=>{if(["Overview","Computers"].includes(tab)&&!$("dialog").open&&document.activeElement?.id!=="search")refresh().catch(fail)},5000)};
+</script>
+</html>

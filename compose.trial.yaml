@@ -1,0 +1,30 @@
+# Trial on one computer with pretend laptops and no real model. Use scripts/docker-trial.sh.
+x-laptop: &laptop
+  image: eacg-center:trial
+  # The trial switches off the idle rules. Never do this on real laptops.
+  entrypoint: [sh, -c]
+  command:
+    - >-
+      eacg-agent join "$$EACG_JOIN_TOKEN" --engine mock &&
+      sed -i 's/"policy": {}/"policy": {"dedicated": true}/' /tmp/eacg/agent.json &&
+      exec eacg-agent run
+  profiles: [laptops]
+  environment:
+    EACG_JOIN_TOKEN: ${EACG_JOIN_TOKEN:-}
+    EACG_HOME: /tmp/eacg
+    EACG_MOCK_WORDS: "60"
+    EACG_MOCK_DELAY: "0.2"
+  healthcheck: { disable: true }
+  networks: [vpn]
+services:
+  center:
+    build: { context: ., dockerfile: docker/center.Dockerfile }
+    image: eacg-center:trial
+    environment: { EACG_VPN: 172.28.77.0/24, EACG_HOST: center, EACG_LISTEN: 0.0.0.0 }
+    ports: ["127.0.0.1:8443:8443"]
+    networks: [vpn]
+  laptop1: { <<: *laptop, hostname: laptop1 }
+  laptop2: { <<: *laptop, hostname: laptop2 }
+networks:
+  vpn:
+    ipam: { config: [{ subnet: 172.28.77.0/24 }] }

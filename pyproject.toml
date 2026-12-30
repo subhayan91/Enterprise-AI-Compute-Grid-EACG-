@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eacg"
+version = "0.3.0"
+description = "Run open-source LLM jobs on idle company laptops, inside the VPN"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+dependencies = ["cryptography>=42"]
+
+[project.scripts]
+eacg-center = "eacg.cli:center_main"
+eacg-agent = "eacg.cli:agent_main"
+
+[tool.setuptools]
+packages = ["eacg"]
+
+[tool.setuptools.package-data]
+eacg = ["console.html"]

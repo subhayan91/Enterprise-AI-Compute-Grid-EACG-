@@ -1,0 +1,15 @@
+__pycache__/
+.DS_Store
+.venv/
+*.egg-info/
+*.pem
+*.key
+*.gguf
+*.db
+admin.json
+agent.json
+client.json
+server.json
+dist/
+build/
+models/

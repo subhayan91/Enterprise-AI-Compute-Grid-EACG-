@@ -1,0 +1,23 @@
+# Always-on private-cloud node (Linux). Runs work that laptops cannot take.
+#   EACG_JOIN_TOKEN=eacg-join.XXXX docker compose -f compose.node.yaml up -d
+services:
+  node:
+    build:
+      context: .
+      dockerfile: docker/node.Dockerfile
+      args: { ENGINE: "${EACG_ENGINE_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-b13741}" }
+    image: eacg-node:0.3.0
+    network_mode: host
+    environment:
+      EACG_JOIN_TOKEN: ${EACG_JOIN_TOKEN:-}   # needed on first start only
+    volumes: [node-data:/data]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    stop_grace_period: 15s
+    # NVIDIA: set EACG_ENGINE_IMAGE to the server-cuda image and uncomment:
+    # gpus: all
+volumes:
+  node-data:

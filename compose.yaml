@@ -1,0 +1,22 @@
+# Command Center on a Linux host inside the VPN or private cloud.
+#   EACG_VPN=10.8.0.0/16 EACG_HOST=10.8.0.1 docker compose up -d
+services:
+  center:
+    build: { context: ., dockerfile: docker/center.Dockerfile }
+    image: eacg-center:0.3.0
+    # Host networking keeps each caller's real address, which the VPN check needs.
+    network_mode: host
+    environment:
+      EACG_VPN: ${EACG_VPN:?set the VPN network, for example 10.8.0.0/16}
+      EACG_HOST: ${EACG_HOST:?set the address of this server inside the VPN}
+      EACG_PORT: ${EACG_PORT:-8443}
+    volumes:
+      - center-data:/data
+      - ${EACG_MODELS:-./models}:/import:ro   # GGUF files to approve
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+volumes:
+  center-data:
